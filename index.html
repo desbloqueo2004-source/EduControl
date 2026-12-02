@@ -1,1 +1,535 @@
 
+<!DOCTYPE html>
+<html lang="es" translate="no">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EduControl V1.2</title>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f172a;color:#e2e8f0;font:16px system-ui}
+header,main{padding:24px;max-width:1200px;margin:auto}
+h1,strong{color:#38bdf8}
+h1{margin:0}
+nav,.cards{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}
+button{background:#2563eb;color:white;border:0;border-radius:8px;padding:12px;cursor:pointer;margin:3px}
+button:disabled{opacity:.5;cursor:wait}
+article,form{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:18px;margin:12px 0;overflow-wrap:anywhere}
+article{flex:1;min-width:180px}
+label{display:block;margin:10px 0}
+input,select,textarea{display:block;width:100%;background:#0f172a;color:white;border:1px solid #475569;border-radius:7px;padding:10px;margin-top:5px;font:inherit}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+small{color:#94a3b8}
+[hidden]{display:none!important}
+#mensaje{white-space:pre-wrap;color:#fcd34d}
+#login{max-width:480px}
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+
+<body>
+
+<header>
+<h1>EduControl V1.2</h1>
+<p>Gestión de servicio técnico</p>
+<small>Versión de prueba en la nube. No ingresar datos reales hasta verificar seguridad.</small>
+<nav id="nav" hidden></nav>
+<p id="mensaje" role="status"></p>
+</header>
+
+<main>
+
+<form id="login">
+<h2>Iniciar sesión</h2>
+
+<label>URL del proyecto Supabase
+<input id="url" type="url" required value="https://czjprqnhqhdrcmqqnev.supabase.co">
+</label>
+
+<label>Correo
+<input name="email" type="email" autocomplete="username" required>
+</label>
+
+<label>Contraseña
+<input name="password" type="password" autocomplete="current-password" required>
+</label>
+
+<button>Entrar</button>
+</form>
+
+<div id="app" hidden>
+
+<section id="dashboard">
+<div class="cards" id="cards"></div>
+</section>
+
+<section id="nuevo" hidden>
+<h2>Nueva reparación</h2>
+
+<form id="form">
+<div class="grid">
+
+<label>Cliente
+<input name="cliente" required maxlength="100">
+</label>
+
+<label>Teléfono
+<input name="telefono" type="tel">
+</label>
+
+<label>Equipo
+<input name="equipo" required>
+</label>
+
+<label>Estado
+<select name="estado">
+<option>Pendiente</option>
+<option>En reparación</option>
+<option>Reparado</option>
+<option>Entregado</option>
+</select>
+</label>
+
+<label>Precio ($)
+<input name="precio" type="number" min="0" max="1000000" step="0.01" required>
+</label>
+
+<label>Abono inicial ($)
+<input name="abono" type="number" min="0" step="0.01" value="0" required>
+</label>
+
+</div>
+
+<label>Falla del equipo
+<textarea name="falla" required></textarea>
+</label>
+
+<p>Saldo: <strong id="saldo">$0.00</strong></p>
+
+<button>Guardar reparación</button>
+</form>
+</section>
+
+<section id="lista" hidden>
+<h2 id="titulo"></h2>
+<input id="buscar" placeholder="Buscar cliente, teléfono o equipo">
+<div id="registros"></div>
+</section>
+
+</div>
+</main>
+
+<script>
+
+const $ = id => document.getElementById(id);
+
+const key = 'sb_publishable_HGnsghQmP7gS_iy4Rnspnw_DpJP6BN0';
+
+let db, user, data = [], mode = 'Inicio', busy = false;
+
+const states = [
+'Pendiente',
+'En reparación',
+'Reparado',
+'Entregado'
+];
+
+const cents = n => Math.round(Number(n)*100);
+
+const money = n => '$'+(n/100).toFixed(2);
+
+const balance = r =>
+r.precio-r.pagos.reduce((s,p)=>s+p.valor,0);
+
+const msg = t => $('mensaje').textContent=t;
+
+function el(tag,t,p){
+let n=document.createElement(tag);
+n.textContent=t;
+if(p)p.append(n);
+return n;
+}
+
+function button(t,p,fn){
+let b=el('button',t,p);
+b.type='button';
+b.onclick=fn;
+return b;
+}
+
+function check(r){
+if(r.error)throw r.error;
+return r.data;
+}
+
+async function action(fn){
+if(busy)return;
+busy=true;
+
+document.querySelectorAll('button')
+.forEach(b=>b.disabled=true);
+
+msg('Procesando…');
+
+try{
+await fn();
+
+if($('mensaje').textContent==='Procesando…')
+msg('');
+
+}catch(e){
+msg('Error: '+e.message);
+}finally{
+busy=false;
+
+document.querySelectorAll('button')
+.forEach(b=>b.disabled=false);
+}
+}
+
+async function load(){
+
+let rows=check(
+await db.from('reparaciones')
+.select('id,cliente,telefono,equipo,falla,estado,precio,fecha,pagos(id,valor,fecha)')
+.eq('usuario_id',user.id)
+.order('fecha',{ascending:false})
+);
+
+data=rows.map(r=>({
+...r,
+precio:cents(r.precio),
+pagos:(r.pagos||[]).map(p=>({
+...p,
+valor:cents(p.valor)
+}))
+}));
+
+render();
+}
+
+function show(m){
+
+mode=m;
+
+$('dashboard').hidden=m!=='Inicio';
+
+$('nuevo').hidden=m!=='Nueva reparación';
+
+$('lista').hidden=
+['Inicio','Nueva reparación'].includes(m);
+
+$('titulo').textContent=m;
+
+render();
+}
+
+function logged(u){
+
+user=u;
+
+$('login').hidden=!!u;
+$('app').hidden=!u;
+$('nav').hidden=!u;
+
+if(!u){
+data=[];
+$('registros').replaceChildren();
+$('cards').replaceChildren();
+$('form').reset();
+$('buscar').value='';
+}
+}
+
+function connect(){
+
+let url=new URL($('url').value);
+
+if(url.protocol!=='https:'||
+!url.hostname.endsWith('.supabase.co'))
+throw Error('Usa la URL HTTPS de tu proyecto Supabase');
+
+if(db&&db.supabaseUrl===url.origin)return;
+
+db=supabase.createClient(url.origin,key);
+
+}
+
+$('login').onsubmit=e=>{
+
+e.preventDefault();
+
+action(async()=>{
+
+connect();
+
+let v=new FormData(e.target);
+
+let a=check(
+await db.auth.signInWithPassword({
+email:v.get('email'),
+password:v.get('password')
+})
+);
+
+e.target.elements.password.value='';
+
+logged(a.user);
+
+show('Inicio');
+
+await load();
+
+});
+};
+
+[
+'Inicio',
+'Nueva reparación',
+'Clientes',
+'Reparaciones',
+'Cobros',
+'Historial'
+].forEach(m=>
+button(m,$('nav'),()=>action(async()=>{
+await load();
+show(m);
+}))
+);
+
+button('Actualizar',$('nav'),()=>action(load));
+
+button('Cerrar sesión',$('nav'),()=>action(async()=>{
+
+check(await db.auth.signOut());
+
+logged(null);
+
+msg('Sesión cerrada');
+
+}));
+
+function render(){
+
+let c=$('cards');
+
+c.replaceChildren();
+
+let day=t=>new Date(t).toLocaleDateString(
+'en-CA',
+{timeZone:'America/Guayaquil'}
+);
+
+let today=data.flatMap(r=>r.pagos)
+.filter(p=>day(p.fecha)===day(Date.now()))
+.reduce((s,p)=>s+p.valor,0);
+
+[
+['Ingresos de hoy',money(today)],
+['Cobros pendientes',money(data.reduce(
+(s,r)=>s+Math.max(0,balance(r)),0
+))],
+['Equipos en reparación',data.filter(
+r=>r.estado==='En reparación'
+).length],
+['Equipos entregados',data.filter(
+r=>r.estado==='Entregado'
+).length]
+].forEach(([k,v])=>{
+
+let a=el('article','',c);
+
+el('p',k,a);
+
+el('strong',v,a);
+
+});
+
+let list=$('registros');
+
+list.replaceChildren();
+
+let q=$('buscar').value.toLowerCase();
+
+let rows=data.filter(r=>
+[r.cliente,r.telefono,r.equipo]
+.join(' ').toLowerCase().includes(q)
+)
+.filter(r=>mode!=='Cobros'||balance(r)>0)
+.filter(r=>mode!=='Historial'||r.estado==='Entregado');
+
+if(!rows.length)
+el('p','No hay registros.',list);
+
+rows.forEach(r=>{
+
+let a=el('article','',list);
+
+el('h3',r.cliente+' · '+r.equipo,a);
+
+el('p',(r.telefono||'')+' | '+
+new Date(r.fecha).toLocaleString(),a);
+
+el('p',r.falla,a);
+
+el('p',
+'Precio: '+money(r.precio)+
+' | Abonado: '+money(r.precio-balance(r))+
+' | Saldo: '+money(balance(r)),a);
+
+let s=el('select','',a);
+
+states.forEach(st=>{
+el('option',st,s).value=st;
+});
+
+s.value=r.estado;
+
+s.onchange=()=>{
+
+let val=s.value;
+
+s.value=r.estado;
+
+action(async()=>{
+
+check(await db.from('reparaciones')
+.update({estado:val})
+.eq('id',r.id)
+.eq('usuario_id',user.id)
+.select('id').single());
+
+await load();
+
+});
+};
+
+if(balance(r)>0)
+button('Registrar abono',a,()=>{
+
+let v=prompt('Valor del abono en dólares');
+
+if(v===null)return;
+
+let n=cents(v);
+
+action(async()=>{
+
+await load();
+
+let current=data.find(x=>x.id===r.id);
+
+if(!current||!Number.isFinite(n)||
+n<=0||n>balance(current))
+throw Error('Abono inválido');
+
+check(await db.from('pagos').insert({
+id:crypto.randomUUID(),
+reparacion_id:r.id,
+valor:n/100,
+fecha:new Date().toISOString()
+}));
+
+await load();
+
+});
+});
+
+});
+}
+
+const f=$('form');
+
+f.oninput=()=>{
+
+$('saldo').textContent=money(
+Math.max(0,
+cents(f.elements.precio.value)-
+cents(f.elements.abono.value))
+);
+
+};
+
+f.onsubmit=e=>{
+
+e.preventDefault();
+
+action(async()=>{
+
+let v=Object.fromEntries(new FormData(f));
+
+let p=cents(v.precio);
+
+let a=cents(v.abono);
+
+if(!Number.isFinite(p)||
+!Number.isFinite(a)||
+p<0||a<0||a>p)
+throw Error('Revisa precio y abono');
+
+let id=crypto.randomUUID();
+
+let fecha=new Date().toISOString();
+
+check(await db.from('reparaciones').insert({
+
+id,
+usuario_id:user.id,
+cliente:v.cliente,
+telefono:v.telefono,
+equipo:v.equipo,
+falla:v.falla,
+estado:v.estado,
+precio:p/100,
+fecha
+
+}));
+
+f.reset();
+
+f.oninput();
+
+if(a){
+
+let result=await db.from('pagos').insert({
+
+id:crypto.randomUUID(),
+reparacion_id:id,
+valor:a/100,
+fecha
+
+});
+
+if(result.error){
+
+await load();
+
+show('Reparaciones');
+
+throw Error(
+'Reparación guardada, abono no registrado. Regístralo desde Reparaciones: '+
+result.error.message
+);
+
+}
+}
+
+await load();
+
+show('Reparaciones');
+
+});
+};
+
+$('buscar').oninput=render;
+
+if(!window.supabase)
+msg('No se pudo cargar Supabase. Revisa la conexión a internet.');
+
+</script>
+
+</body>
+</html>
+
