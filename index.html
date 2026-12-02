@@ -1,128 +1,102 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EduControl V1.0</title>
-<style>
-* {
-  box-sizing: border-box;
-}
-body {
-  margin: 0;
-  font-family: Arial, sans-serif;
-  background: #0f172a;
-  color: #ffffff;
-}
-header {
-  background: #111827;
-  padding: 22px;
-  border-bottom: 1px solid #334155;
-}
-h1 {
-  color: #38bdf8;
-  margin: 0;
-}
-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 16px;
-  background: #1e293b;
-}
-button {
-  background: #2563eb;
-  color: white;
-  border: none;
-  padding: 12px 18px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-button:hover {
-  background: #1d4ed8;
-}
-main {
-  padding: 24px;
-}
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 16px;
-}
-.card {
-  background: #1e293b;
-  border: 1px solid #334155;
-  border-radius: 12px;
-  padding: 22px;
-}
-.amount {
-  font-size: 30px;
-  color: #38bdf8;
-}
-p {
-  color: #94a3b8;
-}
-footer {
-  text-align: center;
-  padding: 24px;
-  color: #94a3b8;
-}
-</style>
-</head>
-<body>
+forEach(([k,v])=>{
+let a=el('article','',c);
+el('p',k,a);
+el('strong',v,a);
+});
 
-<header>
-  <h1>EduControl</h1>
-  <p>Sistema de gestión de servicio técnico</p>
-</header>
+let list=$('registros');
+list.replaceChildren();
 
-<nav>
-  <button onclick="abrir('Inicio')">Inicio</button>
-  <button onclick="abrir('Clientes')">Clientes</button>
-  <button onclick="abrir('Reparaciones')">Reparaciones</button>
-  <button onclick="abrir('Cobros')">Cobros</button>
-  <button onclick="abrir('Historial')">Historial</button>
-</nav>
+let q=$('buscar').value.toLowerCase();
 
-<main>
-  <h2 id="titulo">Panel principal</h2>
+let rows=data.filter(r=>
+[r.cliente,r.telefono,r.equipo].join(' ').toLowerCase().includes(q))
+.filter(r=>mode!=='Cobros'||balance(r)>0)
+.filter(r=>mode!=='Historial'||r.estado==='Entregado');
 
-  <div id="panel" class="cards">
-    <div class="card">
-      <p>Ingresos de hoy</p>
-      <div class="amount">$0.00</div>
-    </div>
-    <div class="card">
-      <p>Cobros pendientes</p>
-      <div class="amount">$0.00</div>
-    </div>
-    <div class="card">
-      <p>Equipos en reparación</p>
-      <div class="amount">0</div>
-    </div>
-    <div class="card">
-      <p>Equipos entregados</p>
-      <div class="amount">0</div>
-    </div>
-  </div>
+if(!rows.length)el('p','No hay registros.',list);
 
-  <div id="contenido"></div>
-</main>
+rows.forEach(r=>{
+let a=el('article','',list);
+a.className='record';
 
-<footer>EduControl V1.0 | Servicio técnico</footer>
+el('h3',r.cliente+' · '+r.equipo,a);
+el('p',r.telefono+' | '+new Date(r.fecha).toLocaleString(),a);
+el('p',r.falla,a);
 
-<script>
-function abrir(seccion) {
-  document.getElementById("titulo").textContent =
-    seccion === "Inicio" ? "Panel principal" : seccion;
+el('p','Precio: '+money(r.precio)+
+' | Abonado: '+money(r.precio-balance(r))+
+' | Saldo: '+money(balance(r)),a);
 
-  document.getElementById("panel").style.display =
-    seccion === "Inicio" ? "grid" : "none";
+let s=el('select','',a);
 
-  document.getElementById("contenido").textContent =
-    seccion === "Inicio" ? "" : "Módulo en desarrollo";
+states.forEach(st=>{
+let o=el('option',st,s);
+o.value=st;
+});
+
+s.value=r.estado;
+
+s.onchange=()=>{
+save(data.map(x=>x.id===r.id?{...x,estado:s.value}:x));
+render();
+};
+
+if(balance(r)>0){
+button('Registrar abono',a,()=>{
+let v=prompt('Valor del abono en dólares');
+if(v===null)return;
+let n=cents(v);
+
+if(!Number.isFinite(n)||n<=0||n>balance(r)){
+alert('Abono inválido');
+return;
 }
+
+save(data.map(x=>x.id===r.id?
+{...x,pagos:[...x.pagos,{valor:n,fecha:Date.now()}]}:x));
+render();
+});
+}
+});
+}
+
+const f=$('form');
+
+f.oninput=()=>{
+$('saldo').textContent=money(Math.max(0,
+cents(f.elements.precio.value)-cents(f.elements.abono.value)));
+};
+
+f.onsubmit=e=>{
+e.preventDefault();
+
+let v=Object.fromEntries(new FormData(f));
+let p=cents(v.precio);
+let a=cents(v.abono);
+
+if(!Number.isFinite(p)||!Number.isFinite(a)||a<0||p<0||a>p){
+alert('Revisa el precio y el abono');
+return;
+}
+
+let fecha=Date.now();
+
+if(save([...data,{
+...v,
+id:crypto.randomUUID(),
+fecha,
+precio:p,
+pagos:a?[{valor:a,fecha}]:[]
+}])){
+f.reset();
+f.oninput();
+show('Reparaciones');
+}
+};
+
+$('buscar').oninput=render;
+show('Inicio');
 </script>
-
 </body>
 </html>
