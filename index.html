@@ -1,102 +1,467 @@
-forEach(([k,v])=>{
-let a=el('article','',c);
-el('p',k,a);
-el('strong',v,a);
+
+<!DOCTYPE html>
+<html lang="es" translate="no">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EduControl V1.1</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #0f172a;
+    color: #e2e8f0;
+    font: 16px system-ui;
+}
+
+header, main {
+    padding: 24px;
+    max-width: 1200px;
+    margin: auto;
+}
+
+h1 {
+    color: #38bdf8;
+    margin: 0;
+}
+
+nav, .cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 18px 0;
+}
+
+button {
+    background: #2563eb;
+    color: white;
+    border: 0;
+    border-radius: 8px;
+    padding: 12px;
+    cursor: pointer;
+}
+
+article, form {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 12px;
+}
+
+article {
+    flex: 1;
+    min-width: 180px;
+}
+
+strong {
+    color: #38bdf8;
+}
+
+label {
+    display: block;
+    margin: 10px 0;
+}
+
+input, select, textarea {
+    display: block;
+    width: 100%;
+    background: #0f172a;
+    color: white;
+    border: 1px solid #475569;
+    border-radius: 7px;
+    padding: 10px;
+    margin-top: 5px;
+    font: inherit;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+}
+
+small {
+    color: #94a3b8;
+}
+
+.record {
+    overflow-wrap: anywhere;
+}
+
+[hidden] {
+    display: none !important;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>EduControl V1.1</h1>
+    <p>Gestión de servicio técnico</p>
+    <small>Modo de prueba. Datos locales del navegador.
+    No ingresar datos reales.</small>
+    <nav id="nav"></nav>
+</header>
+
+<main>
+
+<section id="dashboard">
+    <div class="cards" id="cards"></div>
+</section>
+
+<section id="nuevo" hidden>
+
+<h2>Nueva reparación</h2>
+
+<form id="form">
+
+<div class="grid">
+
+<label>
+    Cliente
+    <input name="cliente" required maxlength="100">
+</label>
+
+<label>
+    Teléfono
+    <input name="telefono" type="tel" maxlength="30">
+</label>
+
+<label>
+    Equipo
+    <input name="equipo" required maxlength="100">
+</label>
+
+<label>
+    Estado
+    <select name="estado">
+        <option>Pendiente</option>
+        <option>En reparación</option>
+        <option>Reparado</option>
+        <option>Entregado</option>
+    </select>
+</label>
+
+<label>
+    Precio ($)
+    <input name="precio" type="number"
+    min="0" max="1000000" step="0.01" required>
+</label>
+
+<label>
+    Abono inicial ($)
+    <input name="abono" type="number"
+    min="0" step="0.01" value="0" required>
+</label>
+
+</div>
+
+<label>
+    Falla del equipo
+    <textarea name="falla" required maxlength="1000"></textarea>
+</label>
+
+<p>Saldo: <strong id="saldo">$0.00</strong></p>
+
+<button type="submit">Guardar reparación</button>
+
+</form>
+</section>
+
+<section id="lista" hidden>
+    <h2 id="titulo"></h2>
+    <input id="buscar"
+    placeholder="Buscar cliente, teléfono o equipo">
+    <div id="registros"></div>
+</section>
+
+</main>
+
+<script>
+
+const $ = id => document.getElementById(id);
+
+const money = n => '$' + (n / 100).toFixed(2);
+
+const cents = n => Math.round(Number(n) * 100);
+
+const key = 'educontrol-demo-v11';
+
+let data = [];
+
+try {
+    data = JSON.parse(localStorage.getItem(key) || '[]');
+
+    if (!Array.isArray(data)) {
+        data = [];
+    }
+} catch (e) {
+    alert('No se pudieron leer los datos locales.');
+}
+
+let mode = 'Inicio';
+
+const states = [
+    'Pendiente',
+    'En reparación',
+    'Reparado',
+    'Entregado'
+];
+
+function save(next) {
+    try {
+        localStorage.setItem(key, JSON.stringify(next));
+        data = next;
+        return true;
+    } catch (e) {
+        alert('No se pudo guardar. Revisa el almacenamiento.');
+        return false;
+    }
+}
+
+function el(tag, text, parent) {
+    const n = document.createElement(tag);
+    n.textContent = text;
+
+    if (parent) {
+        parent.append(n);
+    }
+
+    return n;
+}
+
+function button(text, parent, fn) {
+    const b = el('button', text, parent);
+    b.onclick = fn;
+    return b;
+}
+
+function balance(r) {
+    return r.precio - r.pagos.reduce(
+        (s, p) => s + p.valor, 0
+    );
+}
+
+function day(t) {
+    return new Date(t).toDateString();
+}
+
+function show(m) {
+
+    mode = m;
+
+    $('dashboard').hidden = m !== 'Inicio';
+
+    $('nuevo').hidden = m !== 'Nueva reparación';
+
+    $('lista').hidden = [
+        'Inicio',
+        'Nueva reparación'
+    ].includes(m);
+
+    $('titulo').textContent = m;
+
+    render();
+}
+
+[
+    'Inicio',
+    'Nueva reparación',
+    'Clientes',
+    'Reparaciones',
+    'Cobros',
+    'Historial'
+].forEach(m => {
+    button(m, $('nav'), () => show(m));
 });
 
-let list=$('registros');
-list.replaceChildren();
+function render() {
 
-let q=$('buscar').value.toLowerCase();
+    const c = $('cards');
+    c.replaceChildren();
 
-let rows=data.filter(r=>
-[r.cliente,r.telefono,r.equipo].join(' ').toLowerCase().includes(q))
-.filter(r=>mode!=='Cobros'||balance(r)>0)
-.filter(r=>mode!=='Historial'||r.estado==='Entregado');
+    const today = data.flatMap(r => r.pagos)
+        .filter(p => day(p.fecha) === day(Date.now()))
+        .reduce((s, p) => s + p.valor, 0);
 
-if(!rows.length)el('p','No hay registros.',list);
+    [
+        ['Ingresos de hoy', money(today)],
 
-rows.forEach(r=>{
-let a=el('article','',list);
-a.className='record';
+        ['Cobros pendientes',
+        money(data.reduce((s, r) => s + balance(r), 0))],
 
-el('h3',r.cliente+' · '+r.equipo,a);
-el('p',r.telefono+' | '+new Date(r.fecha).toLocaleString(),a);
-el('p',r.falla,a);
+        ['Equipos en reparación',
+        data.filter(r => r.estado === 'En reparación').length],
 
-el('p','Precio: '+money(r.precio)+
-' | Abonado: '+money(r.precio-balance(r))+
-' | Saldo: '+money(balance(r)),a);
+        ['Equipos entregados',
+        data.filter(r => r.estado === 'Entregado').length]
 
-let s=el('select','',a);
+    ].forEach(([k, v]) => {
 
-states.forEach(st=>{
-let o=el('option',st,s);
-o.value=st;
-});
+        let a = el('article', '', c);
 
-s.value=r.estado;
+        el('p', k, a);
+        el('strong', v, a);
+    });
 
-s.onchange=()=>{
-save(data.map(x=>x.id===r.id?{...x,estado:s.value}:x));
-render();
+    let list = $('registros');
+
+    list.replaceChildren();
+
+    let q = $('buscar').value.toLowerCase();
+
+    let rows = data.filter(r =>
+        [r.cliente, r.telefono, r.equipo]
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    )
+    .filter(r => mode !== 'Cobros' || balance(r) > 0)
+    .filter(r => mode !== 'Historial' ||
+        r.estado === 'Entregado');
+
+    if (!rows.length) {
+        el('p', 'No hay registros.', list);
+    }
+
+    rows.forEach(r => {
+
+        let a = el('article', '', list);
+
+        a.className = 'record';
+
+        el('h3', r.cliente + ' · ' + r.equipo, a);
+
+        el('p', r.telefono + ' | ' +
+            new Date(r.fecha).toLocaleString(), a);
+
+        el('p', r.falla, a);
+
+        el('p',
+            'Precio: ' + money(r.precio) +
+            ' | Abonado: ' + money(r.precio - balance(r)) +
+            ' | Saldo: ' + money(balance(r)), a
+        );
+
+        let s = el('select', '', a);
+
+        states.forEach(st => {
+            let o = el('option', st, s);
+            o.value = st;
+        });
+
+        s.value = r.estado;
+
+        s.onchange = () => {
+
+            save(data.map(x =>
+                x.id === r.id ?
+                {...x, estado: s.value} : x
+            ));
+
+            render();
+        };
+
+        if (balance(r) > 0) {
+
+            button('Registrar abono', a, () => {
+
+                let v = prompt('Valor del abono en dólares');
+
+                if (v === null) return;
+
+                let n = cents(v);
+
+                if (!Number.isFinite(n) ||
+                    n <= 0 || n > balance(r)) {
+
+                    alert('Abono inválido');
+                    return;
+                }
+
+                save(data.map(x =>
+                    x.id === r.id ?
+                    {
+                        ...x,
+                        pagos: [
+                            ...x.pagos,
+                            {
+                                valor: n,
+                                fecha: Date.now()
+                            }
+                        ]
+                    } : x
+                ));
+
+                render();
+            });
+        }
+    });
+}
+
+const f = $('form');
+
+f.oninput = () => {
+
+    $('saldo').textContent = money(
+        Math.max(
+            0,
+            cents(f.elements.precio.value) -
+            cents(f.elements.abono.value)
+        )
+    );
 };
 
-if(balance(r)>0){
-button('Registrar abono',a,()=>{
-let v=prompt('Valor del abono en dólares');
-if(v===null)return;
-let n=cents(v);
+f.onsubmit = e => {
 
-if(!Number.isFinite(n)||n<=0||n>balance(r)){
-alert('Abono inválido');
-return;
-}
+    e.preventDefault();
 
-save(data.map(x=>x.id===r.id?
-{...x,pagos:[...x.pagos,{valor:n,fecha:Date.now()}]}:x));
-render();
-});
-}
-});
-}
+    let v = Object.fromEntries(new FormData(f));
 
-const f=$('form');
+    let p = cents(v.precio);
 
-f.oninput=()=>{
-$('saldo').textContent=money(Math.max(0,
-cents(f.elements.precio.value)-cents(f.elements.abono.value)));
+    let a = cents(v.abono);
+
+    if (!Number.isFinite(p) ||
+        !Number.isFinite(a) ||
+        a < 0 || p < 0 || a > p) {
+
+        alert('Revisa el precio y el abono');
+        return;
+    }
+
+    let fecha = Date.now();
+
+    if (save([
+        ...data,
+        {
+            ...v,
+            id: crypto.randomUUID(),
+            fecha,
+            precio: p,
+            pagos: a ? [{valor: a, fecha}] : []
+        }
+    ])) {
+
+        f.reset();
+
+        f.oninput();
+
+        show('Reparaciones');
+    }
 };
 
-f.onsubmit=e=>{
-e.preventDefault();
+$('buscar').oninput = render;
 
-let v=Object.fromEntries(new FormData(f));
-let p=cents(v.precio);
-let a=cents(v.abono);
-
-if(!Number.isFinite(p)||!Number.isFinite(a)||a<0||p<0||a>p){
-alert('Revisa el precio y el abono');
-return;
-}
-
-let fecha=Date.now();
-
-if(save([...data,{
-...v,
-id:crypto.randomUUID(),
-fecha,
-precio:p,
-pagos:a?[{valor:a,fecha}]:[]
-}])){
-f.reset();
-f.oninput();
-show('Reparaciones');
-}
-};
-
-$('buscar').oninput=render;
 show('Inicio');
+
 </script>
+
 </body>
 </html>
