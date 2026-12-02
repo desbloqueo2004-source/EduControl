@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EduControl V1.0</title>
+<style>
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #0f172a;
+  color: #ffffff;
+}
+header {
+  background: #111827;
+  padding: 22px;
+  border-bottom: 1px solid #334155;
+}
+h1 {
+  color: #38bdf8;
+  margin: 0;
+}
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 16px;
+  background: #1e293b;
+}
+button {
+  background: #2563eb;
+  color: white;
+  border: none;
+  padding: 12px 18px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+button:hover {
+  background: #1d4ed8;
+}
+main {
+  padding: 24px;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+.card {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 22px;
+}
+.amount {
+  font-size: 30px;
+  color: #38bdf8;
+}
+p {
+  color: #94a3b8;
+}
+footer {
+  text-align: center;
+  padding: 24px;
+  color: #94a3b8;
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>EduControl</h1>
+  <p>Sistema de gestión de servicio técnico</p>
+</header>
+
+<nav>
+  <button onclick="abrir('Inicio')">Inicio</button>
+  <button onclick="abrir('Clientes')">Clientes</button>
+  <button onclick="abrir('Reparaciones')">Reparaciones</button>
+  <button onclick="abrir('Cobros')">Cobros</button>
+  <button onclick="abrir('Historial')">Historial</button>
+</nav>
+
+<main>
+  <h2 id="titulo">Panel principal</h2>
+
+  <div id="panel" class="cards">
+    <div class="card">
+      <p>Ingresos de hoy</p>
+      <div class="amount">$0.00</div>
+    </div>
+    <div class="card">
+      <p>Cobros pendientes</p>
+      <div class="amount">$0.00</div>
+    </div>
+    <div class="card">
+      <p>Equipos en reparación</p>
+      <div class="amount">0</div>
+    </div>
+    <div class="card">
+      <p>Equipos entregados</p>
+      <div class="amount">0</div>
+    </div>
+  </div>
+
+  <div id="contenido"></div>
+</main>
+
+<footer>EduControl V1.0 | Servicio técnico</footer>
+
+<script>
+function abrir(seccion) {
+  document.getElementById("titulo").textContent =
+    seccion === "Inicio" ? "Panel principal" : seccion;
+
+  document.getElementById("panel").style.display =
+    seccion === "Inicio" ? "grid" : "none";
+
+  document.getElementById("contenido").textContent =
+    seccion === "Inicio" ? "" : "Módulo en desarrollo";
+}
+</script>
+
+</body>
+</html>
